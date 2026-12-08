@@ -26,6 +26,26 @@ from tests.ha_test_harness import (
 CONST, CONFIG_FLOW, COORDINATOR = load_component_modules()
 
 
+class MeetingTitleEntityTests(unittest.TestCase):
+    def test_title_and_exit_use_the_same_entity(self) -> None:
+        from tests.ha_test_harness import _register_module, _load_module
+        import sys
+        _register_module("homeassistant.components.sensor", SensorEntity=type("SensorEntity", (), {}))
+        _register_module("homeassistant.helpers.entity_platform", AddEntitiesCallback=object)
+        coordinator_type = type("CoordinatorEntity", (), {"__init__": lambda obj, coordinator: setattr(obj, "coordinator", coordinator)})
+        sys.modules["homeassistant.helpers.update_coordinator"].CoordinatorEntity = coordinator_type
+        module = _load_module("custom_components.remoterelay.sensor", COMPONENT_ROOT / "sensor.py")
+        coord = SimpleNamespace(data={}, last_update_success=True)
+        entry = FakeConfigEntry(data={"device_id": "pc"})
+        sensor = module.RemoteRelaySensor(entry, coord, "meeting_title", "Meeting title")
+        for value in ("test", "renamed", None):
+            coord.data = {"sensors": [{"id": "meeting_title", "sensorType": "text", "value": value}]}
+            self.assertEqual(module._resolve_sensors(coord.data)[0]["id"], "meeting_title")
+            self.assertEqual(sensor.native_value, value)
+        coord.data = {"sensors": []}
+        self.assertFalse(sensor.available)
+
+
 class FakeRemoteRelayClient:
     """Scriptable local bridge client used by config flow tests."""
 

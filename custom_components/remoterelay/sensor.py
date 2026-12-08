@@ -1,4 +1,4 @@
-"""Sensor entities for RemoteRelay numeric sensors."""
+"""Sensor entities for RemoteRelay numeric and text sensors."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ def _normalize_sensor_id(value: Any) -> str:
     return str(value or "").strip().lower().replace(" ", "_")
 
 
-def _resolve_numeric_sensors(data: dict[str, Any]) -> list[dict[str, Any]]:
+def _resolve_sensors(data: dict[str, Any]) -> list[dict[str, Any]]:
     raw = data.get("sensors")
     if not isinstance(raw, list):
         return []
@@ -28,7 +28,7 @@ def _resolve_numeric_sensors(data: dict[str, Any]) -> list[dict[str, Any]]:
         if not isinstance(item, dict):
             continue
         sensor_type = str(item.get("sensorType") or "").strip().lower()
-        if sensor_type != "number":
+        if sensor_type not in ("number", "text"):
             continue
         sensor_id = _normalize_sensor_id(item.get("id"))
         if not sensor_id or sensor_id in seen:
@@ -61,21 +61,21 @@ async def async_setup_entry(
     entry: ConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up RemoteRelay numeric sensors."""
+    """Set up RemoteRelay numeric and text sensors."""
     runtime = hass.data[DOMAIN][entry.entry_id]
     coordinator = runtime["coordinator"]
 
-    entities_by_id: dict[str, RemoteRelayNumericSensor] = {}
+    entities_by_id: dict[str, RemoteRelaySensor] = {}
 
     @callback
     def _sync_entities() -> None:
-        definitions = _resolve_numeric_sensors(coordinator.data or {})
-        to_add: list[RemoteRelayNumericSensor] = []
+        definitions = _resolve_sensors(coordinator.data or {})
+        to_add: list[RemoteRelaySensor] = []
         for definition in definitions:
             sensor_id = str(definition["id"])
             if sensor_id in entities_by_id:
                 continue
-            entity = RemoteRelayNumericSensor(entry, coordinator, sensor_id, str(definition["name"]))
+            entity = RemoteRelaySensor(entry, coordinator, sensor_id, str(definition["name"]))
             entities_by_id[sensor_id] = entity
             to_add.append(entity)
         if to_add:
@@ -85,8 +85,8 @@ async def async_setup_entry(
     coordinator.async_add_listener(_sync_entities)
 
 
-class RemoteRelayNumericSensor(CoordinatorEntity, SensorEntity):
-    """Numeric sensor mirrored from daemon profile."""
+class RemoteRelaySensor(CoordinatorEntity, SensorEntity):
+    """Sensor mirrored from daemon profile."""
 
     _attr_should_poll = False
 
@@ -100,11 +100,13 @@ class RemoteRelayNumericSensor(CoordinatorEntity, SensorEntity):
         self._attr_name = sensor_name
 
     @property
-    def native_value(self) -> float | int | None:
+    def native_value(self) -> float | int | str | None:
         sensor = self._sensor_data()
         if not isinstance(sensor, dict):
             return None
         value = sensor.get("value")
+        if sensor.get("sensorType") == "text":
+            return value if isinstance(value, str) else None
         if value is None:
             return None
         try:
